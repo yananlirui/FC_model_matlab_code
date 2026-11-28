@@ -27,19 +27,16 @@ default workflow and have not been rerun under the new occupancy specification.
 
 ```text
 FC_model_matlab_code/
-├── FC_model_main.m                   # Parameters and main entry point
-├── FC_model_fig3_run.m               # Figure 3 simulations and checkpoints
-├── FC_model_fig3_export.m            # Figure 3 tables and PNG figures
-├── FC_model_initialization_run.m     # Initialization sensitivity simulations
-├── FC_model_initialization_export.m  # Initialization tables
+├── FC_model_main.m    # Parameters, model, analyses, checkpoints and exports
 ├── README.md
-└── Output/                          # Generated results, tables and figures
+└── Output/            # Saved results, Excel workbook and PNG figures
 ```
 
 Epidemiological parameter definitions, distributions and literature sources are
 embedded in section S1 of `FC_model_main.m`. No patient-level dataset is required.
-The standalone server-deployment branch of `FC_model_fig3_run.m` accepts a local
-`host_config.m`; this file is not needed when running through the main script.
+All 25 calculation, simulation, caching and plotting functions are local functions
+inside `FC_model_main.m`. No additional MATLAB code file or host configuration is
+required.
 
 ## Requirements
 
@@ -78,6 +75,11 @@ matlab -batch "run('FC_model_main.m')"
 Use a fresh MATLAB session: the main script clears workspace variables. Paths
 are resolved from the script location. Close the output Excel workbook before
 regenerating it.
+
+**The script first looks for complete saved results matching the current inputs.**
+Matching results are reused to regenerate the Excel workbook and figures without
+rerunning the simulations or rewriting the saved MAT file. If no matching complete
+result is found, missing simulation blocks are computed.
 
 **A fresh run requires many hours.** The workflow contains 280 main Figure 3
 conditions, 16 representative occupancy checks and 32 initialization conditions,
@@ -122,28 +124,46 @@ fixed-occupancy Figure 3 checks.
 
 ## Saved results and resuming
 
-Each scenario is divided into blocks of 1,000 replications. Blocks are first
-written to a temporary MAT file and then renamed. Matching saved blocks are reused
-when the same workflow is run again. A complete matching partition is reused
-without repeating its simulations.
+Saved complete results use the filename:
 
-For a graceful stop, create an empty file named `STOP_AFTER_BLOCK` in the relevant
-simulation output directory. The current block finishes and saves before exit.
-Remove the flag and rerun the same workflow to resume. Initialization uses its
-own output directory and stop flag. Do not start two simultaneous processes that
-write to the same output directory.
+```text
+Output/FC_model_results_seed192_YYYYMMDD.mat
+```
 
-Changing run inputs requires a new output directory or moving existing
-checkpoints elsewhere; mismatching cached configurations are rejected. Preserve
-existing results before requesting a fresh simulation. Progress JSON files are
-advisory: a transient lock on a progress file does not invalidate saved results
-or stop the simulation.
+The latest complete file matching the process seed, parameter-sampling audit,
+input signature, time step, population, capacity grid, occupancy specification and
+initialization scenarios is reused. The script also recognizes compatible
+`Fig3_Merged_Results.mat` files in existing output subfolders. Floating-point
+summaries permit machine-roundoff differences; sampled occupancy vectors and
+other settings must match exactly.
+
+This source repository does not include simulation result files. If you have a
+compatible saved result from the authors, place it in `Output/` and run the same
+main script. The saved-results workflow regenerates tables and figures directly.
+
+Intermediate results are kept under `Output/process/seed192_NS10000/`, with
+separate Figure 3 and initialization folders. Each scenario is divided into
+blocks of up to 1,000 replications. Blocks are first written to a temporary MAT
+file and then renamed; matching blocks are skipped when resuming.
+
+For a graceful stop, create an empty `STOP_AFTER_BLOCK` file inside the relevant
+Figure 3 or initialization process folder. The current block is saved before
+the script exits. Remove the flag and rerun the main script to continue.
+Do not run two processes writing to the same process directory.
+
+Set `FORCE_RERUN = true` in S0 to bypass complete-result reuse and use a fresh
+timestamped process directory. Previously saved results are retained. When run
+inputs change, incompatible checkpoints are rejected rather than overwritten;
+move them elsewhere or request a fresh run.
+
+Progress JSON files are advisory: a transient lock on a progress file does not
+invalidate saved results or stop the simulation.
 
 ## Outputs
 
-Final outputs are written under `Output/Fig3_Sampled_Occupancy/`:
+Final outputs are written under `Output/`:
 
-- **MAT:** `Fig3_Merged_Results.mat`, containing trajectory-level outcomes,
+- **MAT:** `FC_model_results_seed192_YYYYMMDD.mat`, containing trajectory-level outcomes,
   configuration, parameter-sampling audit, Figure 3 summaries and initialization
   summaries after the initialization export has completed.
 - **Excel:** `Fig3_Tables.xlsx`, with separate sheets for `Table2`,
@@ -169,9 +189,20 @@ and are not included in the source repository.
 |---|---|
 | S0 | Environment, dependencies, random seeds and output location |
 | S1 | Parameter definitions, scenarios and valid parameter sampling |
-| S2 | Simulation execution and reuse of matching saved results |
-| S3 | Tables and figures for the legacy analysis branch |
+| S2 | Complete-result reuse, simulation blocks and initialization checks |
+| S3 | Excel tables, PNG figures and dated result files |
 | S4 | Local functions grouped by purpose |
 
-The default revised Figure 3 workflow is called from the main script and uses the
-dedicated simulation and export files listed above.
+The default revised Figure 3 workflow is fully contained in the main script.
+Local functions are grouped by purpose and sorted alphabetically within S4.1
+(parameter calculations), S4.2 (result loading and simulations) and S4.3
+(summaries and plots).
+
+## Validation
+
+The self-contained script has been checked by regenerating tables and figures
+from the complete 10,000-replication, 100-day results without starting simulations.
+A separate short smoke check used two replications and a two-day horizon across
+all 296 main/occupancy conditions and 32 initialization conditions, followed by
+reuse of that saved output. The smoke check validates the execution workflow;
+it does not replace the full scientific simulations.

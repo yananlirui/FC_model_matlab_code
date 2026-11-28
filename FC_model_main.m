@@ -8,18 +8,20 @@
 % The analysis explores conditional intervention benefits, not forecasts of
 % a particular future outbreak. Facility-based isolation is a model mechanism.
 %
-% Workflow: initialize the run; define and sample parameters; run analyses;
-% summarize and export results. Local functions are grouped by purpose and
+% Workflow: initialize the run; define and sample parameters; reuse saved results
+% or simulate; export Excel tables and PNG figures. Local functions are grouped by purpose and
 % sorted alphabetically within each group.
 %
 % Matching completed results are reused automatically; otherwise simulations run.
 % FORCE_RERUN=true explicitly bypasses the matching-result cache.
-% Output contains result MAT files, intermediate checkpoints, and PNG figures.
+% Output contains dated result MAT files, an Excel workbook and PNG figures.
+% Intermediate checkpoints are kept under Output/process for interrupted runs.
 % Parameter samples are generated in memory; rejection counts are retained.
 % Simulations use independent, reproducible process streams
 % while baseline and intervention share the same sampled parameter rows.
 % Competing exits use the Euler-multinomial total-hazard probability.
-% Fig3 production uses the selected one-hour step; no Fig4/FigS3 run by default.
+% The default workflow runs Fig3 and occupancy/initialization sensitivity checks.
+% The selected time step is one hour; legacy Fig4/FigS3 routines are not run by default.
 % Difference intervals are paired normal-approximation Monte Carlo confidence
 % intervals for mean effects, not percentile ranges of individual effects.
 %
@@ -202,6 +204,11 @@ occupancy_spec = struct('lower',.40,'upper',.95,'mean',baseline_occupancy, ...
     'concentration',6,'seed',271127); % Bounded Beta uncertainty assumption; not a global empirical fit
 fc_impl_prop = [0:0.04:0.48, 0.5]; % Facility beds relative to total hospital beds
 
+% Representative sensitivity scenarios
+representative_h_indices = [1,1,5,2]; % H1N1pdm09, Ebola, SARS-CoV-2, SARS-CoV-1
+alternative_occupancy_concentration = 3; % Same bounds and mean; greater uncertainty
+initialization_settings = [100000,5;100000,40;50000,10;200000,40]; % Columns: population, exposed
+
 % Parameter-sampling settings
 NS = 10000;                       % Parameter samples per pathogen
 pct_variation = 0.20;             % PERT variation for parameters without bounds
@@ -241,36 +248,39 @@ for i = 1:length(Par_profile)
     disp(Par_profile{i});
 end
 
-% Fig3-only production uses its own checkpoints and includes the two agreed supplements.
-if RUN_FIG3_ONLY
-    fig3_parameters=struct('samples',{cellfun(@(p)p.samples,Par_profile(1:4),'UniformOutput',false)}, ...
-        'y0',y0,'Cap_H',Cap_H,'sampling_audit',sampling_audit,'model_revision','20261125_competing_exits_v1', ...
-        'occupancy_spec',occupancy_spec);
-    local_cluster=parcluster('Processes');
-    fig3_config=struct('host_label','local', ...
-        'workers',max(1,min(local_cluster.NumWorkers,feature('numcores')-2)), ...
-        'output_dir',fullfile(output_folder,'Fig3_Sampled_Occupancy'));
-    run(fullfile(code_folder,'FC_model_fig3_run.m'));
-    if ~isfile(fullfile(fig3_config.output_dir,'complete.mat'))
-        fprintf('Fig3 stopped after saving the current block; rerun to resume.\n');
-        return;
-    end
-    FC_model_fig3_export({fullfile(fig3_config.output_dir,'complete.mat')},fig3_config.output_dir);
-    init_output=fullfile(fig3_config.output_dir,'Initialization');
-    FC_model_initialization_run(fig3_parameters,init_output,fig3_config.workers);
-    if ~isfile(fullfile(init_output,'complete.mat'))
-        fprintf('Initialization stopped after saving the current block; rerun to resume.\n');
-        return;
-    end
-    FC_model_initialization_export(fullfile(init_output,'complete.mat'), ...
-        fullfile(fig3_config.output_dir,'Fig3_Merged_Results.mat'),fig3_config.output_dir);
-    return;
-end
-
 %% S2. Load or simulate results
-% Load complete results only when the saved run configuration matches.
-% Otherwise run the main, sensitivity, and hypothetical-pathogen analyses;
-% a full uncached run can take many hours.
+% Reuse a complete matching result before scheduling any new simulations.
+if RUN_FIG3_ONLY
+    parameter_inputs=struct('samples',{cellfun(@(p)p.samples,Par_profile(1:4),'UniformOutput',false)}, ...
+        'y0',y0,'Cap_H',Cap_H,'sampling_audit',sampling_audit, ...
+        'model_revision','20261125_competing_exits_v1','occupancy_spec',occupancy_spec);
+    local_cluster=parcluster('Processes');
+    settings=struct('NS',NS,'dt',dt,'F_ratios',fc_impl_prop,'process_seed',PROCESS_SEED, ...
+        'initialization_settings',initialization_settings,'h_indices',representative_h_indices, ...
+        'alternative_occupancy_concentration',alternative_occupancy_concentration, ...
+        'workers',max(1,min(local_cluster.NumWorkers,feature('numcores')-2)));
+    if FORCE_RERUN
+        saved_result=''; %#ok<UNRCH> User-controlled rerun setting.
+    else
+        saved_result=find_matching_fig3_results(output_folder,parameter_inputs,settings);
+    end
+    if ~isempty(saved_result)
+        fprintf('Reusing complete saved results: %s\n',saved_result);
+        main_complete=true;initialization_complete=true;
+    else
+        warning('FCModel:LongRun','No matching complete results; fresh simulations can take many hours.');
+        process_folder=fullfile(output_folder,'process',sprintf('seed%d_NS%d',PROCESS_SEED,NS));
+        if FORCE_RERUN
+            process_folder=[process_folder,'_',char(datetime('now','Format','yyyyMMdd_HHmmss'))]; %#ok<UNRCH> User-controlled rerun setting.
+        end
+        main_result=run_fig3_analysis(parameter_inputs,settings,fullfile(process_folder,'Fig3'));
+        main_complete=isfile(main_result);initialization_complete=false;
+        if main_complete
+            init_result=run_initialization_analysis(parameter_inputs,settings,fullfile(process_folder,'Initialization'));
+            initialization_complete=isfile(init_result);
+        end
+    end
+else
 fprintf('==================== Combined Analysis Started ====================\n'); %#ok<UNRCH> Legacy full-model path when RUN_FIG3_ONLY=false.
 fprintf('Date: %s\n\n', char(datetime('now','Format','dd-MMM-yyyy HH:mm:ss')));
 
@@ -523,11 +533,37 @@ else
     Fig4_results=cached_results.Fig4_results;
     FigS3_results=cached_results.FigS3_results;
 end
+
+end
+
 %% S3. Export tables and figures
+% Regenerate Excel and PNG outputs without rewriting a matching saved MAT file.
+if RUN_FIG3_ONLY
+    if main_complete&&initialization_complete
+        if ~isempty(saved_result)
+            export_fig3_results({saved_result},output_folder,false);
+        else
+            export_fig3_results({main_result},output_folder,true);
+            temporary_result=fullfile(output_folder,'Fig3_Merged_Results.mat');
+            export_initialization_results(init_result,temporary_result,output_folder);
+            dated_name=sprintf('FC_model_results_seed%d_%s.mat',PROCESS_SEED,char(datetime('now','Format','yyyyMMdd')));
+            saved_result=fullfile(output_folder,dated_name);
+            if isfile(saved_result)
+                saved_result=fullfile(output_folder,sprintf('FC_model_results_seed%d_%s.mat',PROCESS_SEED, ...
+                    char(datetime('now','Format','yyyyMMdd_HHmmss'))));
+            end
+            movefile(temporary_result,saved_result,'f');
+        end
+        fprintf('Results ready in %s\nSaved results: %s\n',output_folder,saved_result);
+    else
+        fprintf('Stopped after saving a block. Remove STOP_AFTER_BLOCK and rerun to continue.\n');
+    end
+else
+
 % Write Table1, Table2, and TableS to separate Excel worksheets, then
 % export the analysis figures and hybrid-parameter distributions as PNGs.
 % Export tables before plotting; each table has its own worksheet.
-[table1,table2,tableS]=generate_result_tables(Fig3_results);
+[table1,table2,tableS]=generate_result_tables(Fig3_results); %#ok<UNRCH> Optional legacy analysis setting.
 excel_path=fullfile(output_folder,'FC_Model_Tables.xlsx');
 headers={'Hospital capacity / pathogen','FC 0%','FC 8%','FC 16%','FC 32%','FC 50%'};
 row_labels=cell(25,1);
@@ -551,12 +587,13 @@ exportgraphics(fig4, fullfile(output_folder,'Fig4.png'),'Resolution',300);
 figS3 = plot_hypothetical_pathogen_results(FigS3_results, R0_values, ps_values);
 exportgraphics(figS3, fullfile(output_folder,'FigS3.png'),'Resolution',300);
 
+
+end
+
 %% S4. Local functions
-% Group helper functions by parameter preparation, simulation, and result
-% processing; sort function names alphabetically within each group.
+% All calculation, simulation and export functions are defined in this file.
+
 %% S4.1 Calculate and sample parameters
-% Calculate distribution parameters and derived quantities, sample valid
-% pathogen inputs, and construct the hybrid-pathogen parameter set.
 
 function [alpha, beta] = calculate_beta_parameters(mu, L, U)
     % Estimate standard deviation from range (assuming normal approximation)
@@ -1184,15 +1221,268 @@ function samples = sample_pert(mode, lower, upper, NS)
     samples = lower + (upper - lower) * beta_samples;
 end
 
-%% S4.2 Simulate trajectories
-% Simulate stochastic compartment transitions using scenario-specific
-% counts and probabilities with independent, reproducible trajectory streams.
+%% S4.2 Load results and simulate trajectories
+
+function config=configure_fig3_run(parameter_inputs,settings)
+% Build the exact input signature used by simulations and saved-result reuse.
+par_samples_shared=parameter_inputs.samples;y0=parameter_inputs.y0;
+Cap_H=parameter_inputs.Cap_H;model_revision=parameter_inputs.model_revision;
+assert(strcmp(model_revision,'20261125_competing_exits_v1'));
+NS=settings.NS;block_size=min(1000,NS);dt=settings.dt;F_ratios=settings.F_ratios;
+assert(sum(y0)==100000&&y0(2)==20&&numel(F_ratios)==14);
+assert(all(cellfun(@(p)size(p,1)>=NS,par_samples_shared(1:4))));
+% Distributional uncertainty assumptions, not an estimated global distribution.
+occupancy_spec=parameter_inputs.occupancy_spec;
+assert(occupancy_spec.lower>=0&&occupancy_spec.upper<1&&occupancy_spec.lower<occupancy_spec.mean ...
+ &&occupancy_spec.mean<occupancy_spec.upper&&occupancy_spec.concentration>0);
+q=(occupancy_spec.mean-occupancy_spec.lower)/(occupancy_spec.upper-occupancy_spec.lower);
+occupancy_spec.alpha=q*occupancy_spec.concentration;
+occupancy_spec.beta=(1-q)*occupancy_spec.concentration;
+previous_stream=RandStream.getGlobalStream;
+RandStream.setGlobalStream(RandStream('Threefry','Seed',occupancy_spec.seed));
+occupancy_samples=occupancy_spec.lower+(occupancy_spec.upper-occupancy_spec.lower)*...
+ betarnd(occupancy_spec.alpha,occupancy_spec.beta,NS,1);
+alternative_samples=occupancy_spec.lower+(occupancy_spec.upper-occupancy_spec.lower)*betarnd(q*settings.alternative_occupancy_concentration,(1-q)*settings.alternative_occupancy_concentration,NS,1);
+RandStream.setGlobalStream(previous_stream);
+assert(all(occupancy_samples>occupancy_spec.lower&occupancy_samples<occupancy_spec.upper));
+occupancy_sd=(occupancy_spec.upper-occupancy_spec.lower)*sqrt(q*(1-q)/(occupancy_spec.concentration+1));
+assert(abs(mean(occupancy_samples)-occupancy_spec.mean)<max(.01,6*occupancy_sd/sqrt(NS)),'Unexpected occupancy sample mean');
+% Queue columns: pathogen, hospital-capacity index, facility-ratio index,
+% occupancy specification (1: bounded Beta; 2: fixed 71.4%; 3: wider bounded Beta).
+all_queue=zeros(4*5*14+16,4);queue_index=0;
+for v=1:4,for h=1:5,for f=1:14,queue_index=queue_index+1;all_queue(queue_index,:)=[v,h,f,1];end,end,end
+representative_h=settings.h_indices;
+for spec=2:3
+ for v=1:4
+  for f=[1,14]
+   queue_index=queue_index+1;all_queue(queue_index,:)=[v,representative_h(v),f,spec];
+  end
+ end
+end
+input_signature=zeros(4,3);
+for v=1:4
+ a=par_samples_shared{v}(1:NS,1:10);input_signature(v,:)=[sum(a,'all'),sum(a.^2,'all'),sum(a.*(1:NS)','all')];
+end
+run_config=struct('revision','20261127_sampled_occupancy_blocks_v1',...
+ 'model_revision',model_revision,'NS',NS,'block_size',block_size,'dt',dt,'horizon',100,...
+ 'F_ratios',F_ratios,'Cap_H',Cap_H,'population',sum(y0),'y0',y0,...
+ 'occupancy_spec',occupancy_spec,'occupancy_samples',occupancy_samples,'alternative_samples',alternative_samples,...
+ 'alternative_concentration',settings.alternative_occupancy_concentration,...
+ 'input_signature',input_signature,'all_queue',all_queue,'process_seed',settings.process_seed,...
+ 'stream_rule','global_scenario_zero_based*100000+rep',...
+ 'duration_rule','H>=available capacity at left endpoints on [0,100); day100 separate');
+config=run_config;
+end
+
+function result_file=find_matching_fig3_results(output_dir,parameter_inputs,settings)
+% Reuse only complete results matching every simulation input and audit.
+result_file='';expected=configure_fig3_run(parameter_inputs,settings);
+dated=dir(fullfile(output_dir,sprintf('FC_model_results_seed%d_*.mat',settings.process_seed)));
+legacy=dir(fullfile(output_dir,'**','Fig3_Merged_Results.mat'));candidates=[dated;legacy];
+if isempty(candidates),return;end
+[~,order]=sort([candidates.datenum],'descend');
+for j=order
+ filename=fullfile(candidates(j).folder,candidates(j).name);
+ try
+  a=load(filename,'config','audit','Initialization');
+  expected_initialization=unique([sum(parameter_inputs.y0),parameter_inputs.y0(2);settings.initialization_settings],'rows');
+  initialization_matches=isfield(a,'Initialization')&&height(a.Initialization)==20 ...
+    &&isequal(unique([a.Initialization.Population,a.Initialization.InitialExposed],'rows'),expected_initialization);
+  if isfield(a,'config')&&isfield(a,'audit')&&initialization_matches ...
+    &&height(a.Initialization)==20&&matching_run_configs(expected,a.config) ...
+    &&isequaln(a.audit,parameter_inputs.sampling_audit)
+   result_file=filename;return;
+  end
+ catch problem
+  warning('FCModel:CacheSkipped','Skipping incompatible saved result %s: %s',filename,problem.message);
+ end
+end
+end
 
 function X=independent_trajectory(t,y0,dt,hc,fc,pars,stream_id,seed)
 % One independent process stream per scenario/sample, unaffected by scheduling.
 previous=RandStream.getGlobalStream;stream=RandStream('Threefry','Seed',seed);stream.Substream=stream_id;
 RandStream.setGlobalStream(stream);cleanup=onCleanup(@()RandStream.setGlobalStream(previous));
 X=simulate_fc_model(t,y0,dt,hc,fc,pars);
+end
+
+function result_file=run_fig3_analysis(parameter_inputs,settings,out_dir)
+% Simulate missing blocks only; a stop flag leaves a resumable partial run.
+run_config=configure_fig3_run(parameter_inputs,settings);
+par_samples_shared=parameter_inputs.samples;y0=parameter_inputs.y0;Cap_H=parameter_inputs.Cap_H;
+sampling_audit=parameter_inputs.sampling_audit;host_label='local';workers=settings.workers;process_seed=settings.process_seed;
+NS=run_config.NS;block_size=run_config.block_size;dt=run_config.dt;time_grid=0:dt:100;
+F_ratios=run_config.F_ratios;occupancy_samples=run_config.occupancy_samples;
+alternative_samples=run_config.alternative_samples;queue=run_config.all_queue;all_queue=queue;
+if ~exist(out_dir,'dir'),mkdir(out_dir);end
+blocks_dir=fullfile(out_dir,'Blocks');if ~exist(blocks_dir,'dir'),mkdir(blocks_dir);end
+manifest=fullfile(out_dir,'manifest.mat');
+if isfile(manifest)
+ old=load(manifest);assert(isequaln(old.run_config,run_config)&&isequaln(old.sampling_audit,sampling_audit));
+ assert(isequal(old.queue,queue),'Assignment changed; use another output directory.');
+else
+ save(manifest,'run_config','sampling_audit','queue','host_label','workers','-v7.3');
+end
+finished_file=fullfile(out_dir,'complete.mat');
+result_file=finished_file;
+if isfile(finished_file)
+ a=load(finished_file,'run_config','queue','completed');
+ assert(isequaln(a.run_config,run_config)&&isequal(a.queue,queue)&&all(a.completed));
+ fprintf('FIG3_MATCHING_RESULTS_REUSED %s\n',finished_file);return;
+end
+% Verify the recorded endpoint and basic state invariants before using workers.
+assert(sum([0;10;10]>=10)*dt==2*dt);
+for v=1:4
+ p=par_samples_shared{v}(1,1:10)';
+ X=independent_trajectory(0:dt:2,y0,dt,16.302,28.5,p,v,process_seed);
+ Y=independent_trajectory(0:dt:2,y0,dt,16.302,28.5,p,v,process_seed);
+ assert(isequal(X,Y)&&all(sum(X,2)==sum(y0))&&all(X>=0,'all')&&all(X==floor(X),'all'));
+end
+cluster=parcluster('Processes');cluster.NumWorkers=workers;
+cluster.JobStorageLocation=fullfile(out_dir,'pool_jobs');
+if ~exist(cluster.JobStorageLocation,'dir'),mkdir(cluster.JobStorageLocation);end
+pool=gcp('nocreate');if isempty(pool),parpool(cluster,workers);else,assert(pool.NumWorkers==workers);end
+pctRunOnAll('maxNumCompThreads(1);');
+% Full-horizon pilot checks all four pathogens, both care conditions and bounds.
+pilot_file=fullfile(out_dir,'pilot.mat');
+if ~isfile(pilot_file)
+ pilot_size=min(2000,NS);pilot_ok=false(pilot_size,1);pilot_clock=tic;
+ parfor rep=1:pilot_size
+  v=mod(rep-1,4)+1;fc=28.5*mod(floor((rep-1)/4),2);b=.4+.55*mod(floor((rep-1)/8),2);
+  hc=57*(1-b);p=par_samples_shared{v}(rep,1:10)'; %#ok<PFBNS>
+  X=independent_trajectory(time_grid,y0,dt,hc,fc,p,900000000+rep,process_seed);
+  H=sum(X(:,8:10),2);d=sum(H(1:end-1)>=hc)*dt;
+  pilot_ok(rep)=all(X>=0,'all')&&all(X==floor(X),'all')&&all(sum(X,2)==sum(y0))&&d>=0&&d<=100;
+ end
+ assert(all(pilot_ok),'Pilot failed.');pilot_seconds=toc(pilot_clock);
+ save(pilot_file,'pilot_ok','pilot_seconds','run_config');
+ fprintf('PILOT_PASS trajectories=%d seconds=%.3f %s\n',pilot_size,pilot_seconds,char(datetime('now')));
+end
+K=size(queue,1);nblocks=ceil(NS/block_size);overload=false(NS,K);days_at_capacity=zeros(NS,K,'single');
+at_day100=false(NS,K);infected=zeros(NS,K,'uint32');completed=false(K,1);cell_seconds=zeros(K,1);
+done_blocks=0;started=datetime('now');
+for qi=1:K
+ v=queue(qi,1);hi=queue(qi,2);fi=queue(qi,3);spec=queue(qi,4);
+ global_id=(((v-1)*5+(hi-1))*14+(fi-1))*3+(spec-1);
+ global_cell=find(ismember(all_queue,queue(qi,:),'rows'));assert(isscalar(global_cell));
+ if spec==1,b=occupancy_samples;elseif spec==2,b=repmat(.714,NS,1);else,b=alternative_samples;end
+ hc=Cap_H(hi)*(1-b);fc=Cap_H(hi)*F_ratios(fi);pars=par_samples_shared{v};
+ for bi=1:nblocks
+  first=(bi-1)*block_size+1;last=min(bi*block_size,NS);ids=first:last;chunk_size=numel(ids);
+  destination=fullfile(blocks_dir,sprintf('cell_%03d_block_%02d.mat',global_cell,bi));
+  if isfile(destination)
+   a=load(destination);assert(isequal(a.condition,queue(qi,:))&&a.first==first&&a.last==last);
+   o=a.o;d=a.d;e=a.e;ni=a.ni;elapsed=a.elapsed;
+  else
+   if isfile(fullfile(out_dir,'STOP_AFTER_BLOCK'))
+    fprintf('GRACEFUL_STOP saved_blocks=%d %s\n',done_blocks,char(datetime('now')));
+    delete(gcp('nocreate'));return;
+   end
+   fprintf('BLOCK_START cell=%d q=%d/%d block=%d/%d %s\n',global_cell,qi,K,bi,nblocks,char(datetime('now')));
+   o=false(chunk_size,1);d=zeros(chunk_size,1,'single');e=false(chunk_size,1);ni=zeros(chunk_size,1,'uint32');timer=tic;
+   block_hc=hc(ids);block_pars=pars(ids,1:10);block_stream_ids=global_id*100000+ids;
+   parfor j=1:chunk_size
+    X=independent_trajectory(time_grid,y0,dt,block_hc(j),fc,block_pars(j,:)',block_stream_ids(j),process_seed);
+    H=sum(X(:,8:10),2);o(j)=any(H>=block_hc(j));d(j)=single(sum(H(1:end-1)>=block_hc(j))*dt);
+    e(j)=H(end)>=block_hc(j);ni(j)=uint32(sum(y0)-X(end,1));
+   end
+   elapsed=toc(timer);assert(all(d>=0&d<=100)&&all(d(~o)==0));condition=queue(qi,:);
+   pending=[destination,'.pending.mat'];save(pending,'o','d','e','ni','elapsed','condition','first','last');
+   movefile(pending,destination,'f');
+  end
+  overload(ids,qi)=o;days_at_capacity(ids,qi)=d;at_day100(ids,qi)=e;infected(ids,qi)=ni;
+  cell_seconds(qi)=cell_seconds(qi)+elapsed;done_blocks=done_blocks+1;
+  status=struct('host',host_label,'state','running','completed_blocks',done_blocks,'assigned_blocks',K*nblocks,...
+   'completed_cells',qi-1+(bi==nblocks),'assigned_cells',K,'cell',global_cell,'block',bi,...
+   'last_block_seconds',elapsed,'simulation_seconds',sum(cell_seconds),'updated',char(datetime('now')));
+  tmp_status=fullfile(out_dir,'status_next.json');fid=fopen(tmp_status,'w');fprintf(fid,'%s',jsonencode(status));fclose(fid);
+  % Progress is advisory: a reader's file lock must never abort saved computation.
+  [status_ok,status_message]=movefile(tmp_status,fullfile(out_dir,'status.json'),'f');
+  if ~status_ok,warning('FCModel:StatusWrite','Progress update skipped: %s',status_message);end
+  fprintf('BLOCK_DONE %d/%d seconds=%.3f %s\n',done_blocks,K*nblocks,elapsed,char(datetime('now')));
+ end
+ completed(qi)=true;
+end
+assert(all(completed));finished=datetime('now');
+pending=fullfile(out_dir,'complete_next.mat');
+save(pending,'overload','days_at_capacity','at_day100','infected','completed','cell_seconds',...
+ 'run_config','sampling_audit','queue','workers','host_label','started','finished','-v7.3');
+movefile(pending,finished_file,'f');delete(gcp('nocreate'));
+fprintf('FIG3_COMPLETE %s\n',char(finished));
+end
+
+function result_file=run_initialization_analysis(parameter_inputs,settings,output_dir)
+% Confirm initial-exposure and population sensitivities at fixed occupancy.
+% Use the reference occupancy to isolate initial-exposure and population effects.
+% Each condition uses 10,000 replicates; output is resumable in 1,000-run blocks.
+NS=settings.NS;workers=settings.workers;process_seed=settings.process_seed;
+host_label='initialization';
+par_samples_shared=parameter_inputs.samples;Cap_H=parameter_inputs.Cap_H;
+sampling_audit=parameter_inputs.sampling_audit;model_revision=parameter_inputs.model_revision;
+assert(all(cellfun(@(p)size(p,1)>=NS,par_samples_shared(1:4))));
+dt=settings.dt;t=0:dt:100;block_size=min(1000,NS);
+initialization_settings=settings.initialization_settings;h_indices=settings.h_indices;
+queue=zeros(32,3);qi=0;
+for v=1:4,for ci=1:4,for fi=1:2,qi=qi+1;queue(qi,:)=[v,ci,fi];end,end,end
+run_config=struct('revision','20261127_initialization_confirmation_v1','NS',NS,'dt',dt,...
+ 'settings',initialization_settings,'h_indices',h_indices,'Cap_H',Cap_H,'occupancy',.714,'F_ratios',[0,.5],...
+ 'process_seed',process_seed,'queue',queue,'model_revision',model_revision);
+out_dir=output_dir;if ~exist(out_dir,'dir'),mkdir(out_dir);end
+blocks_dir=fullfile(out_dir,'Blocks');if ~exist(blocks_dir,'dir'),mkdir(blocks_dir);end
+manifest=fullfile(out_dir,'manifest.mat');
+if isfile(manifest)
+ old=load(manifest);assert(isequaln(old.run_config,run_config)&&isequaln(old.sampling_audit,sampling_audit));
+else
+ save(manifest,'run_config','sampling_audit');
+end
+finished_file=fullfile(out_dir,'complete.mat');result_file=finished_file;
+if isfile(finished_file)
+ a=load(finished_file,'run_config','completed');assert(isequaln(a.run_config,run_config)&&all(a.completed));
+ fprintf('INITIALIZATION_CONFIRMATION_REUSED\n');return;
+end
+cluster=parcluster('Processes');cluster.NumWorkers=workers;cluster.JobStorageLocation=fullfile(out_dir,'pool_jobs');
+if ~exist(cluster.JobStorageLocation,'dir'),mkdir(cluster.JobStorageLocation);end
+pool=gcp('nocreate');if isempty(pool),parpool(cluster,workers);else,assert(pool.NumWorkers==workers);end
+pctRunOnAll('maxNumCompThreads(1);');
+K=size(queue,1);O=false(NS,K);D=zeros(NS,K,'single');E=false(NS,K);I=zeros(NS,K,'uint32');
+completed=false(K,1);seconds=zeros(K,1);done_blocks=0;started=datetime('now');
+for qi=1:K
+ v=queue(qi,1);ci=queue(qi,2);fi=queue(qi,3);n=initialization_settings(ci,1);e0=initialization_settings(ci,2);
+ y=[n-e0,e0,zeros(1,9)];total_beds=Cap_H(h_indices(v))*n/1e5;
+ hc=total_beds*(1-.714);fc=total_beds*.5*(fi-1);pars=par_samples_shared{v};
+ for bi=1:ceil(NS/block_size)
+  first=(bi-1)*block_size+1;last=min(bi*block_size,NS);ids=first:last;chunk_size=numel(ids);
+  dest=fullfile(blocks_dir,sprintf('cell_%02d_block_%02d.mat',qi,bi));
+  if isfile(dest)
+   a=load(dest);assert(isequal(a.condition,queue(qi,:))&&a.first==first&&a.last==last);
+   o=a.o;d=a.d;ep=a.ep;ni=a.ni;elapsed=a.elapsed;
+  else
+   if isfile(fullfile(out_dir,'STOP_AFTER_BLOCK'))
+    fprintf('INITIALIZATION_GRACEFUL_STOP\n');delete(gcp('nocreate'));return;
+   end
+   o=false(chunk_size,1);d=zeros(chunk_size,1,'single');ep=false(chunk_size,1);ni=zeros(chunk_size,1,'uint32');
+   block_pars=pars(ids,1:10);streams=400000000+(qi-1)*100000+ids;timer=tic;
+   parfor j=1:chunk_size
+    X=independent_trajectory(t,y,dt,hc,fc,block_pars(j,:)',streams(j),process_seed);
+    hospital=sum(X(:,8:10),2);o(j)=any(hospital>=hc);
+    d(j)=single(sum(hospital(1:end-1)>=hc)*dt);ep(j)=hospital(end)>=hc;ni(j)=uint32(n-X(end,1));
+   end
+   elapsed=toc(timer);assert(all(d>=0&d<=100)&&all(d(~o)==0));condition=queue(qi,:);
+   pending=[dest,'.pending.mat'];save(pending,'o','d','ep','ni','elapsed','condition','first','last');movefile(pending,dest,'f');
+  end
+  O(ids,qi)=o;D(ids,qi)=d;E(ids,qi)=ep;I(ids,qi)=ni;seconds(qi)=seconds(qi)+elapsed;done_blocks=done_blocks+1;
+  status=struct('host',host_label,'completed_blocks',done_blocks,'assigned_blocks',K*ceil(NS/block_size),...
+   'cell',qi,'last_block_seconds',elapsed,'updated',char(datetime('now')));
+  fid=fopen(fullfile(out_dir,'status_next.json'),'w');fprintf(fid,'%s',jsonencode(status));fclose(fid);
+  [status_ok,status_message]=movefile(fullfile(out_dir,'status_next.json'),fullfile(out_dir,'status.json'),'f');
+  if ~status_ok,warning('FCModel:StatusWrite','Progress update skipped: %s',status_message);end
+  fprintf('INITIALIZATION_BLOCK_DONE %d/%d seconds=%.3f %s\n',done_blocks,K*ceil(NS/block_size),elapsed,char(datetime('now')));
+ end
+ completed(qi)=true;
+end
+finished=datetime('now');pending=fullfile(out_dir,'complete_next.mat');
+save(pending,'O','D','E','I','completed','seconds','run_config','sampling_audit','queue','started','finished','-v7.3');
+movefile(pending,finished_file,'f');delete(gcp('nocreate'));fprintf('INITIALIZATION_CONFIRMATION_COMPLETE\n');
 end
 
 function X=simulate_fc_model(t_range, y0, dt, H_cap, F_cap, Known_par)
@@ -1318,8 +1608,145 @@ end
 end
 
 %% S4.3 Summarize and plot results
-% Format result tables, calculate statistical intervals, and plot overload,
-% sensitivity, hypothetical-pathogen, and parameter-distribution results.
+
+function export_fig3_results(result_files,output_dir,write_result_file)
+% Merge matching completed partitions and export tables and original-style PNGs.
+% Occupancy distributions represent explicit uncertainty assumptions.
+if nargin<3,write_result_file=true;end
+Initialization=[];
+if ischar(result_files)||isstring(result_files),result_files=cellstr(result_files);end
+if ~exist(output_dir,'dir'),mkdir(output_dir);end
+queue=[];O=[];D=[];E=[];I=[];timing=[];
+for k=1:numel(result_files)
+ a=load(result_files{k});
+ if isfield(a,'config')&&isfield(a,'O')
+  a.run_config=a.config;a.sampling_audit=a.audit;a.overload=a.O;a.days_at_capacity=a.D;
+  a.at_day100=a.E;a.infected=a.I;a.cell_seconds=a.timing;a.completed=true(size(a.queue,1),1);
+  if isfield(a,'Initialization'),Initialization=a.Initialization;end
+ end
+ assert(all(a.completed),'Incomplete partition.');
+ if k==1,config=a.run_config;audit=a.sampling_audit;
+ else,assert(matching_run_configs(config,a.run_config)&&isequaln(audit,a.sampling_audit),'Partition inputs do not match.');end
+ queue=[queue;a.queue];O=[O,a.overload];D=[D,a.days_at_capacity];E=[E,a.at_day100];I=[I,a.infected];timing=[timing;a.cell_seconds]; %#ok<AGROW>
+end
+assert(size(queue,1)==size(config.all_queue,1)&&size(unique(queue,'rows'),1)==size(queue,1));
+assert(all(ismember(config.all_queue,queue,'rows')),'Missing scenarios');
+NS=config.NS;assert(size(O,1)==NS);names={'H1N1pdm09','Ebola','SARS-CoV-2','SARS-CoV-1'};
+Fig3_results=cell(4,5);main_rows=cell(0,13);table2_rows=cell(0,7);duration_rows=cell(0,15);
+for v=1:4
+ for hi=1:5
+  M=zeros(14,13);base=find(ismember(queue,[v,hi,1,1],'rows'));assert(isscalar(base));
+  for fi=1:14
+   j=find(ismember(queue,[v,hi,fi,1],'rows'));assert(isscalar(j));
+   x=double(O(:,j));inf=double(I(:,j));delta=x-double(O(:,base));delta_inf=inf-double(I(:,base));
+   se=std(x)/sqrt(NS);ds=std(delta)/sqrt(NS);dis=std(delta_inf)/sqrt(NS);
+   pci=max(0,min(1,mean(x)+[-1.96,1.96]*se));
+   M(fi,:)=[mean(x),pci,mean(inf),prctile(inf,[2.5,97.5]),...
+    mean(delta),mean(delta)+[-1.96,1.96]*ds,mean(delta_inf),mean(delta_inf)+[-1.96,1.96]*dis,config.F_ratios(fi)];
+   main_rows(end+1,:)={names{v},config.Cap_H(hi),config.F_ratios(fi),NS,mean(x)*100,...
+    pci(1)*100,pci(2)*100,-mean(delta)*100,(-mean(delta)-1.96*ds)*100,...
+    (-mean(delta)+1.96*ds)*100,mean(inf),mean(double(D(:,j))),mean(E(:,j))*100}; %#ok<AGROW>
+  end
+  Fig3_results{v,hi}=M;
+  table2_rows(end+1,:)={config.Cap_H(hi),names{v},sprintf('%.1f (%.1f-%.1f)',M(1,1:3)*100),...
+   format_benefit_interval(M(3,:)),format_benefit_interval(M(5,:)),format_benefit_interval(M(9,:)),format_benefit_interval(M(14,:))}; %#ok<AGROW>
+ end
+end
+Main=cell2table(main_rows,'VariableNames',{'Pathogen','HospitalBedsPer100k','FacilityRatio','Samples',...
+ 'OverloadPercent','OverloadMCLower','OverloadMCUpper','BenefitPP','BenefitMCLower','BenefitMCUpper',...
+ 'MeanInfections','MeanDaysAtCapacity','AtDay100Percent'});
+Table2=cell2table(table2_rows,'VariableNames',{'HospitalBedsPer100k','Pathogen','BaselineOverloadPercent',...
+ 'Benefit8Percent','Benefit16Percent','Benefit32Percent','Benefit50Percent'});
+spec_names={'Bounded_Beta_mean71.4_concentration6','Fixed_71.4','Bounded_Beta_mean71.4_concentration3'};
+for j=1:size(queue,1)
+ v=queue(j,1);hi=queue(j,2);fi=queue(j,3);spec=queue(j,4);
+ b=find(ismember(queue,[v,hi,1,spec],'rows'));assert(isscalar(b));
+ d=double(D(:,j));dd=double(D(:,b))-d;se=std(d)/sqrt(NS);ds=std(dd)/sqrt(NS);
+ duration_rows(end+1,:)={names{v},config.Cap_H(hi),spec_names{spec},config.F_ratios(fi),...
+  mean(d),max(0,mean(d)-1.96*se),min(100,mean(d)+1.96*se),mean(dd),...
+  mean(dd)-1.96*ds,mean(dd)+1.96*ds,mean(E(:,j))*100,mean(O(:,j))*100,NS,config.dt,timing(j)}; %#ok<AGROW>
+end
+Duration=cell2table(duration_rows,'VariableNames',{'Pathogen','HospitalBedsPer100k','OccupancySpecification',...
+ 'FacilityRatio','MeanDaysAtCapacity','MeanDaysMCLower','MeanDaysMCUpper','DaysReduced',...
+ 'DaysReducedMCLower','DaysReducedMCUpper','AtDay100Percent','OverloadPercent','Samples','StepDays','RuntimeSeconds'});
+representative_h=[1,1,5,2];occupancy_rows=cell(0,13);
+for spec=1:3
+ for v=1:4
+ hi=representative_h(v);b=find(ismember(queue,[v,hi,1,spec],'rows'));j=find(ismember(queue,[v,hi,14,spec],'rows'));
+ assert(isscalar(b)&&isscalar(j));pb=double(O(:,b));pi=double(O(:,j));effect=pb-pi;
+ es=std(effect)/sqrt(NS);dd=double(D(:,b))-double(D(:,j));ds=std(dd)/sqrt(NS);
+ occupancy_rows(end+1,:)={names{v},config.Cap_H(hi),.5,spec_names{spec},mean(pb)*100,mean(pi)*100,...
+ mean(effect)*100,(mean(effect)-1.96*es)*100,(mean(effect)+1.96*es)*100,...
+ mean(dd),mean(dd)-1.96*ds,mean(dd)+1.96*ds,NS}; %#ok<AGROW>
+ end
+end
+Occupancy=cell2table(occupancy_rows,'VariableNames',{'Pathogen','HospitalBedsPer100k','FacilityRatio',...
+ 'OccupancySpecification','BaselineOverloadPercent','InterventionOverloadPercent','BenefitPP',...
+ 'BenefitMCLower','BenefitMCUpper','DaysReduced','DaysReducedMCLower','DaysReducedMCUpper','Samples'});
+workbook=fullfile(output_dir,'Fig3_Tables.xlsx');
+writetable(Table2,workbook,'Sheet','Table2');writetable(Main,workbook,'Sheet','Fig3_AllRatios');
+writetable(Occupancy,workbook,'Sheet','Occupancy_Assumptions');writetable(Duration,workbook,'Sheet','Capacity_Duration');
+o=config.occupancy_spec;
+Notes=table({'Step';'Horizon';'Parameters';'Occupancy main';'Occupancy alternatives';'Capacity';'Duration';'Intervals'},...
+ {'1 hour';'100 days';'Identical parameter rows across baseline and intervention';...
+ sprintf('Bounded Beta: lower %.3f, upper %.3f, mean %.3f, concentration %g; scenario assumption, not empirical fit',o.lower,o.upper,o.mean,o.concentration);...
+ 'Representative scenarios: fixed 71.4% and broader bounded Beta with same mean and bounds, concentration 3';...
+ 'Available hospital beds = total beds*(1-occupancy); alternate-site beds = total beds*facility ratio';...
+ 'Time at/above available capacity on [0,100); day100 separate; means include zero-duration runs';...
+ 'Normal-approximation Monte Carlo confidence intervals for means; infection percentiles describe simulation variability'},...
+ 'VariableNames',{'Setting','Explanation'});writetable(Notes,workbook,'Sheet','Notes');
+if write_result_file
+save(fullfile(output_dir,'Fig3_Merged_Results.mat'),'Fig3_results','queue','O','D','E','I','timing',...
+ 'config','audit','Main','Occupancy','Duration','Table2','-v7.3');
+end
+if ~isempty(Initialization),writetable(Initialization,workbook,'Sheet','Initialization');end
+plot_fig3_results(Fig3_results,output_dir);
+fprintf('FIG3_EXPORT_COMPLETE: %d cells, Excel tables and 2 PNGs.\n',size(queue,1));
+end
+
+function export_initialization_results(initialization_file,fig3_file,output_dir)
+% Append initialization summaries to the Fig3 workbook and merged result file.
+init=load(initialization_file);ref=load(fig3_file);target=output_dir;
+assert(all(init.completed)&&isequaln(init.sampling_audit,ref.audit));
+assert(init.run_config.NS==ref.config.NS);
+names={'H1N1pdm09','Ebola','SARS-CoV-2','SARS-CoV-1'};NS=init.run_config.NS;rows=cell(0,24);
+for v=1:4
+ h=init.run_config.h_indices(v);beds=init.run_config.Cap_H(h);
+ b=find(ismember(ref.queue,[v,h,1,2],'rows'));f=find(ismember(ref.queue,[v,h,14,2],'rows'));
+ assert(isscalar(b)&&isscalar(f));reference=double(ref.O(:,b))-double(ref.O(:,f));
+ for ci=0:4
+  if ci==0
+   n=100000;e0=20;pb=double(ref.O(:,b));pi=double(ref.O(:,f));
+   db=double(ref.D(:,b));di=double(ref.D(:,f));
+   ib=double(ref.I(:,b));ii=double(ref.I(:,f));group='Reference';
+  else
+   n=init.run_config.settings(ci,1);e0=init.run_config.settings(ci,2);
+   jb=find(ismember(init.queue,[v,ci,1],'rows'));jf=find(ismember(init.queue,[v,ci,2],'rows'));
+   assert(isscalar(jb)&&isscalar(jf));pb=double(init.O(:,jb));pi=double(init.O(:,jf));
+   db=double(init.D(:,jb));di=double(init.D(:,jf));ib=double(init.I(:,jb));ii=double(init.I(:,jf));
+   if ci<=2,group='Initial_exposed';else,group='Population_fixed_fraction';end
+  end
+  effect=pb-pi;change=effect-reference;es=std(effect)/sqrt(NS);cs=std(change)/sqrt(NS);
+  dd=db-di;ds=std(dd)/sqrt(NS);actualbeds=beds*n/1e5;
+  rows(end+1,:)={names{v},group,n,e0,100*e0/n,beds,actualbeds,actualbeds*(1-.714),NS,...
+   mean(pb)*100,mean(pi)*100,mean(effect)*100,(mean(effect)-1.96*es)*100,(mean(effect)+1.96*es)*100,...
+   mean(change)*100,(mean(change)-1.96*cs)*100,(mean(change)+1.96*cs)*100,mean(db),mean(di),mean(dd),...
+   mean(dd)-1.96*ds,mean(dd)+1.96*ds,mean(ib)/n*100,mean(ii)/n*100}; %#ok<AGROW>
+ end
+end
+Initialization=cell2table(rows,'VariableNames',{'Pathogen','Group','Population','InitialExposed','InitialExposedPercent',...
+ 'BedsPer100k','TotalHospitalBeds','AvailableHospitalBeds','Samples','BaselineOverloadPercent','InterventionOverloadPercent',...
+ 'BenefitPP','BenefitMCLower','BenefitMCUpper','ChangeFromReferencePP','ChangeMCLower','ChangeMCUpper',...
+ 'BaselineMeanDays','InterventionMeanDays','DaysReduced','DaysReducedMCLower','DaysReducedMCUpper',...
+ 'BaselineAttackPercent','InterventionAttackPercent'});
+writetable(Initialization,fullfile(target,'Fig3_Tables.xlsx'),'Sheet','Initialization');
+save(fullfile(target,'Fig3_Merged_Results.mat'),'Initialization','-append');
+fprintf('INITIALIZATION_EXPORT_COMPLETE\n');
+end
+
+function text=format_benefit_interval(row)
+text=sprintf('%.1f (%.1f-%.1f)',-row(7)*100,-row(9)*100,-row(8)*100);
+end
 
 function [table1, table2, tableS] = generate_result_tables(Fig3_results)
 % Generate three formatted tables from Fig3_results
@@ -1378,6 +1805,15 @@ for col = 1:5
     table2(col*5-3:col*5, :) = t2_0;
     tableS(col*5-3:col*5, :) = tS_0;
 end
+end
+
+function tf=matching_run_configs(a,b)
+% Allow platform roundoff only in arithmetic input summaries; sampled vectors,
+% scenario definitions, seeds and all other configuration fields must match exactly.
+x=a.input_signature;y=b.input_signature;
+summary_matches=isequal(size(x),size(y))&&all(abs(x-y)<=128*eps(max(1,max(abs(x),abs(y)))),'all');
+a=rmfield(a,'input_signature');b=rmfield(b,'input_signature');
+tf=summary_matches&&isequaln(a,b);
 end
 
 function [CI_lower, CI_upper] = mean_ci_from_mean_sd(mean_val, SD, n, alpha)
@@ -1487,6 +1923,70 @@ function [CI_lower, CI_upper] = median_ci_from_iqr(median_val, Q1, Q3, n, vararg
     fprintf('z = %.4f (for %.1f%% CI)\n', z, (1-alpha)*100);
     fprintf('95%% CI for median: [%.4f, %.4f]\n', CI_lower, CI_upper);
     
+end
+
+function plot_fig3_results(Fig3_results,folder)
+data=struct('Fig3_results',{Fig3_results});
+colors={[.894,.102,.110],[.216,.494,.722],[.302,.686,.290],[.596,.306,.639],[1,.498,0]};
+labels={'Low (57/100,000 population)','Low-middle (140/100,000 population)',...
+ 'Moderate (283/100,000 population)','Moderate-high (446/100,000 population)','High (736/100,000 population)'};
+titles={'(A) Low transmissibility and low severity (H1N1pdm09)',...
+ '(B) Low transmissibility and high severity (Ebola)',...
+ '(C) High transmissibility and low severity (SARS-CoV-2)',...
+ '(D) High transmissibility and high severity (SARS-CoV-1)'};
+tags={'Fig3_Avoiding_Overload','Fig3_Reduction'};
+for mode=1:2
+ target=fullfile(folder,[tags{mode},'.png']);
+ fig=figure('Visible','off','Position',[100,100,1400,1300],'Color','white');
+ for v=1:4
+  ax=axes(fig,'Position',[.115+.47*mod(v-1,2),.565-.465*floor((v-1)/2),.365,.355]);hold(ax,'on');
+  for hi=1:5
+   M=data.Fig3_results{v,hi};fc=M(:,13);
+   if mode==1,x=1-M(:,1);else,x=-M(:,7)*100;end
+   % Same semi-transparent filled region and line treatment as original Fig3.
+   fill(ax,[x;flip(x)],[fc;zeros(size(fc))],colors{hi},'FaceAlpha',.15,...
+    'EdgeColor','none','HandleVisibility','off');
+   plot(ax,x,fc,'Color',colors{hi},'LineWidth',2.2,'DisplayName',labels{hi});
+  end
+  ylim(ax,[0,.5]);yticks(ax,0:.1:.5);yticklabels(ax,{'0%','10%','20%','30%','40%','50%'});
+  if mode==1
+   xlim(ax,[0,1]);xticks(ax,0:.1:1);xticklabels(ax,arrayfun(@(q)sprintf('%g%%',q),0:10:100,'UniformOutput',false));
+   xlabeltext='Probability of avoiding overload';
+  else
+   xlim(ax,[0,60]);xticks(ax,0:10:60);xlabeltext='Reduction in overload probability (pp)';
+  end
+  set(ax,'FontName','Times New Roman','FontSize',16,'Box','off','LineWidth',1.2,...
+   'TickDir','out','TickLength',[.02,.02],'GridLineStyle','--','GridAlpha',.3);
+  grid(ax,'on');
+  xtickangle(ax,0);
+  heading=title(ax,titles{v},'FontName','Times New Roman','FontSize',17,'FontWeight','bold');
+  heading.Units='normalized';heading.Position=[.5,1.055,0];
+  if v>=3,xlabel(ax,xlabeltext,'FontName','Times New Roman','FontSize',17,'FontWeight','bold');end
+  if mod(v,2)==1
+   ylabel(ax,{'Alternate care site capacity','(% of traditional hospital capacity)'},...
+    'FontName','Times New Roman','FontSize',17,'FontWeight','bold');
+  end
+  if v==1
+   % Explicit positions avoid MATLAB compressing multiline legend entries.
+   legend(ax,'off');
+   left=.035;if mode==2,left=.43;end
+   text(ax,left,.965,'Traditional hospital capacity level','Units','normalized',...
+    'FontName','Times New Roman','FontSize',15,'FontWeight','bold',...
+    'VerticalAlignment','top','Clipping','off');
+   for item=1:5
+    yy=.86-(item-1)*.08;
+    plot(ax,[left,left+.07]*diff(xlim(ax))+min(xlim(ax)),[yy,yy]*.5,...
+     'Color',colors{item},'LineWidth',2.2,'HandleVisibility','off','Clipping','off');
+    text(ax,left+.085,yy,labels{item},'Units','normalized',...
+     'FontName','Times New Roman','FontSize',14,'VerticalAlignment','middle',...
+     'Clipping','off');
+   end
+  end
+ end
+ set(fig,'PaperPositionMode','auto');
+ temporary_png=[tempname,'.png'];print(fig,temporary_png,'-dpng','-r300');close(fig);
+ movefile(temporary_png,target,'f');
+end
 end
 
 function fig = plot_hybrid_virus_histograms(HybridVirus)
