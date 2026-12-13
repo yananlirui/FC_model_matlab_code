@@ -7,17 +7,37 @@ they are not additional strata of the potential-future-pathogen Fig5 design.
 
 ## Directory layout
 
-- `FC_model_main.m`: the sole main entry, with explicit actions and no default run.
-- `functions/parameter_preparation/`: frozen inputs and parameter definitions.
-- `functions/model_execution/`: current model, checks, reproduction and statistics.
-- `functions/figures_and_tables/`: eight figure entries, table export and support.
-- `output/`: eight current PNGs and the final MAT/Excel pair, without subfolders.
-- `working/`: required frozen inputs, reproducibility evidence and historical archive.
+- `FC_model_main.m`: the sole main entry; running it redraws the saved figures without running simulations.
+- `functions/parameter_preparation/`: parameter functions and one reproducibility record.
+- `functions/model_execution/`: model, checks, named-task reproduction and statistics.
+- `functions/figures_and_tables/`: eight figure entries, table export and its template.
+- `output/`: eight PNGs, the final MAT/Excel pair and immutable frozen input MAT files.
 
-The three function directories are flat. Historical execution/sampling helpers
-and the old long main script are preserved under
-`working/archive/retired_legacy_execution_20261212/`; they are not part of the
-active current-release path. No `genpath` over the archive is needed or supported.
+The three function directories are flat. The public repository does not contain
+an internal `working/` tree. Local scratch files may be created under `working/`
+when exporting a workbook or explicitly saving a replay; they are Git-ignored.
+Historical archives remain in the research workspace and are not on the MATLAB path.
+
+## Quick start
+
+Open MATLAB in the project root and run:
+
+```matlab
+FC_MODEL_MODE = 'plot';   % Default; this line may be omitted in a fresh session.
+FC_model_main
+```
+
+No scenario settings, task IDs or server credentials are required. The main file
+loads the frozen result MAT and redraws the eight figures in `output/`.
+The final result workbook is already included; if it is missing, the main file
+exports it from the saved statistics using the supplied workbook template.
+Existing result MAT and Excel files are preserved. Plotting never draws new
+parameters, reruns the transmission model or recomputes confidence intervals.
+
+Recomputing all stochastic trajectories is a separate, explicit operation and can
+require substantial computing time. The named-task example below shows how to
+replay original simulations using their frozen parameters and random streams.
+The scenario table is handled internally; readers do not need to prepare it.
 
 ## What can be reproduced
 
@@ -58,7 +78,7 @@ The model kernel and plotting functions do not use this Excel-specific dependenc
 Excel presentation uses the approved Python/openpyxl helper after MATLAB
 writes the saved statistics, to preserve the approved S5/S6 styles and exact
 numeric XML literals. Set `FC_MODEL_PYTHON` if the Python executable is not on the
-normal path (for example, `setenv('FC_MODEL_PYTHON','C:\\Python312\\python.exe')`
+normal path (for example, `setenv('FC_MODEL_PYTHON','C:/Python312/python.exe')`
 in MATLAB). Install the helper dependency with `python -m pip install openpyxl`.
 Microsoft Excel and R are not required. PNG pixel hashes can vary
 with fonts, renderer and platform even when all plotted numbers agree.
@@ -86,51 +106,103 @@ are not part of this publication package. No SSH or tunnel connection is needed.
 
 ## Frozen reproduction inputs
 
-`working/reproducibility_release_20261212/` contains:
+Frozen input MAT files are directly in `output/`:
 
-- `job_inputs.mat`: the byte-identical actual production input snapshot, including
-  all 10,000 frozen parameter rows, occupancy rows and substitution matrices.
-- `all_tasks.json`: the production scenario registry; server routing is provenance,
-  not a scientific scenario dimension.
-- `run_config.json`: the original seed and substream namespace.
-- `FigS5C_tasks.json` and `FigS5C_config.json`: the 20 two-arm time-step tasks.
-- `frozen_reference_baselines.mat`: exact historical reference values used by FigS1,
-  extracted without new sampling. It replaces a dependency on a large history MAT.
-- `input_manifest.json` and `current_core_manifest.json`: source paths and SHA-256.
-- `table_template.xlsx`: the approved presentation template, not new scientific data.
+- `job_inputs.mat`: the authoritative production snapshot used by named-task
+  reproduction. It contains the 10,000 frozen parameter rows, occupancy rows,
+  corrected scenario mapping and substitution matrices. This file uses Git LFS.
+- `frozen_reference_baselines.mat`: exact reference values used for Fig S1.
+- `Corrected_Fig5_Run_Inputs.mat`: the accepted corrected-grid parameter mapping
+  returned by `prepare_parameters('current_run')`.
+- `final_master_inputs.mat` and `corrected_frozen_parameter_samples.mat`:
+  unchanged source inputs retained for parameter-preparation provenance. Their
+  occupancy-only source mapping predates the severity-grid correction; the
+  current-run entry verifies and returns the corrected mapping above.
 
-Required parameter preparation files under `working/data/reproducibility/parameters/` and
-the approved corrected-grid mapping under `working/data/rerun_quarter_day_20261210/`
-remain preserved. Never redraw parameters to reproduce the current release.
+`functions/parameter_preparation/FC_model_reproducibility.json` consolidates the
+scenario registry, original seeds/substream namespace, five-step task settings,
+input SHA-256 checksums and maintained-code checksums. These are records for
+reproducibility, not server launchers. Reading them never submits a remote job.
+The scenario registry preserves the original task IDs and ACS pair IDs.
+The approved workbook template is in `functions/figures_and_tables/table_template.xlsx`.
+No frozen input is regenerated by plotting or by named-task reproduction.
 
 ## Reproduce saved figures and tables
 
 Run from the project root:
 
 ```matlab
-FC_MODEL_ACTION = 'plot_completed_results';
+FC_MODEL_MODE = 'plot';
 % Optional: use a NEW folder to protect the publication PNGs.
 FC_MODEL_PLOT_DEST = fullfile(pwd,'working','my_figure_replay');
 FC_model_main
 
 addpath(fullfile(pwd,'functions','figures_and_tables'));
 export_tables(fullfile(pwd,'output','FC_model_final_results.mat'), ...
- fullfile(pwd,'working','reproducibility_release_20261212','table_template.xlsx'), ...
+ fullfile(pwd,'functions','figures_and_tables','table_template.xlsx'), ...
  fullfile(pwd,'working','my_workbook_replay.xlsx'));
 ```
 
 The export destination must not already exist. Table S5/S6 use saved full-precision
 results. The previous accepted Fig3/Fig4 and continuous CI values are unchanged.
 
+## Generate a new complete result dataset
+
+The same main file has two user-facing modes: `plot` and `simulate`.
+`plot` reads the supplied results. `simulate` runs the transmission model again
+from the immutable frozen parameters and original per-scenario random streams.
+It does not use saved outcomes as newly simulated data.
+
+To inspect the complete run plan without starting simulations:
+
+```matlab
+FC_MODEL_MODE = 'simulate';
+FC_MODEL_SIMULATION_SPEC = struct;  % No full-run confirmation: plan only.
+FC_model_main
+```
+
+To actually compute a new dataset, choose an independent absolute directory:
+
+```matlab
+FC_MODEL_MODE = 'simulate';
+FC_MODEL_SIMULATION_SPEC = struct( ...
+    'destination','D:/FC_model_independent_run', ...
+    'confirm_full_run',true, ...
+    'workers',0);  % Serial; set a suitable local worker count if desired.
+FC_model_main
+```
+
+This is a substantial computation: 14,360,000 new trajectories across the full
+figure/table design, including 10,000,000 potential-future-pathogen trajectories.
+The five-step analysis is computed first; its matching quarter-day trajectories
+supply eight Fig4 scenarios (80,000 trajectories), avoiding duplicate simulation.
+Sensitivity reference points reuse Fig4 results. The main step is 1/4 day;
+only Fig S5C also uses 1, 1/2, 1/8 and 1/24 day.
+
+The new directory receives its own code/input snapshot, committed result blocks,
+SHA-256 records and final `output/FC_model_final_results.mat` and `.xlsx`.
+The maintained statistical routines compute Wilson, paired Newcombe and 10,000
+percentile-bootstrap intervals from the new outcomes. Run the new directory's
+main file in `plot` mode to draw figures from that new dataset.
+No SSH connection or original server is required. A positive `workers` count
+requires Parallel Computing Toolbox and adequate local resources.
+The runner does not resize an existing pool or close a pool it did not create.
+
+For an interrupted run, preserve every block and specify `resume=true` with the
+same destination and input/code version. Committed blocks are SHA-256 checked
+and skipped. A pending or uncommitted block is preserved and stops the run for
+inspection; it is never silently overwritten. Interrupted statistical assembly
+may require inspection before restarting that stage. This new full-run entry
+has been checked without launching a new production-scale simulation.
+
 ## Reproduce a few original model rows
 
 ```matlab
-FC_MODEL_ACTION = 'reproduce_frozen_task';
-FC_MODEL_REPRODUCE_SPEC = struct('task_id','a_0001', ...
- 'parameter_ids',[1;5182;10000], ...
- 'output_file',fullfile(pwd,'working','my_task_replay.mat'));
-FC_model_main
-% FC_MODEL_REPRODUCED.results contains states, events, capacity checks and metrics.
+addpath(fullfile(pwd,'functions','parameter_preparation'));
+addpath(fullfile(pwd,'functions','model_execution'));
+spec = struct('task_id','a_0001','parameter_ids',[1;5182;10000]);
+replay = run_frozen_task(pwd,spec);
+% replay.results contains states, events, capacity checks and metrics.
 ```
 
 For a five-step validation task use `task_id='FigS5C:9'`, for example.
@@ -176,8 +248,8 @@ This is reuse, not an independent replication or proof of numerical convergence.
 The continuous future-pathogen k prior does not preserve exact structural zeros.
 Original and rounded SARS-CoV-1 T2 baselines must remain distinguished.
 
-The publication package includes checksum manifests for the maintained code,
-frozen inputs and final outputs. Historical audits and raw archival/cleanup logs
+The publication package includes a consolidated checksum record for the maintained
+code and frozen inputs, alongside the unchanged final outputs. Historical audits and raw archival/cleanup logs
 are retained in the research workspace rather than distributed with the code.
 The optional legacy plotting modes and intermediate assembly actions require
 historical sources that are not included in this package. Use the saved-result

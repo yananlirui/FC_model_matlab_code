@@ -5,14 +5,14 @@ function [fig,files,validation]=plot_figS1(output_folder,source_file)
 root=fileparts(fileparts(fileparts(mfilename('fullpath'))));
 addpath(fullfile(root,'functions','parameter_preparation'));
 if nargin<1||isempty(output_folder),output_folder=fullfile(root,'output');end
-if nargin<2||isempty(source_file),source_file=fullfile(root,'working/reproducibility_release_20261212/job_inputs.mat');end
+if nargin<2||isempty(source_file),source_file=fullfile(root,'output/job_inputs.mat');end
 assert(isfolder(output_folder)&&isfile(source_file),'Existing output and frozen bank required.');
 state=rng;source_sha=fc_project_files('fc_final_digest',source_file);a=load(source_file,'bank');bank=a.bank;S=bank.samples;
 names={'incubation_days','k','pa','onset_to_admission_days','mild_stage_days','presevere_stage_days','T1_days','T2_days','q'};
 assert(height(S)==10000&&isequal(S.Parameter_ID,(1:10000)')&&isequal(bank.parameter_names,names));
 values=S{:,names};spec=bank.distribution_spec;assert(isequal(size(values),[10000,9])&&isequal(size(spec),[9,6]));
 assert(all(isfinite(values),'all')&&all(values>=spec(:,1)'-1e-12,'all')&&all(values<=spec(:,3)'+1e-12,'all'));
-ref_file=fullfile(root,'working/reproducibility_release_20261212/frozen_reference_baselines.mat');ref_sha=fc_project_files('fc_final_digest',ref_file);a=load(ref_file,'reference_profile');old=a.reference_profile;
+ref_file=fullfile(root,'output/frozen_reference_baselines.mat');ref_sha=fc_project_files('fc_final_digest',ref_file);a=load(ref_file,'reference_profile');old=a.reference_profile;
 assert(isequal(old.param_names,{'R0','ps','pa','k','1/delta','1/gamma','1/phi_H','1/tau_m','1/tau_p','1/tau_h'}));
 reference=[old.baseline_matrix([5,4,3,7,8,9],:);bank.baseline_checks.T1_days';bank.baseline_checks.T2_days';bank.baseline_checks.q'];
 [colors,pathogens]=fc_figure_support('fc_pathogen_colors');assert(isequal(string(bank.baseline_checks.Pathogen),pathogens'));

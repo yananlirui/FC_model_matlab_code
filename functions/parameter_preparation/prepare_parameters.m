@@ -2,6 +2,9 @@ function varargout=prepare_parameters(action,varargin)
 % Current frozen inputs, design and explicit preparation actions. No default draws.
 if nargin==0,action='current_run';end
 switch char(action)
+ case 'reproduction_metadata'
+  if isempty(varargin),root=fileparts(fileparts(fileparts(mfilename('fullpath'))));else,root=varargin{1};end
+  varargout{1}=jsondecode(fileread(fullfile(root,'functions','parameter_preparation','FC_model_reproducibility.json')));
  case 'current_run',[varargout{1:nargout}]=fc_load_current_run_inputs(varargin{:});
  case 'fc_load_current_parameter_inputs',[varargout{1:nargout}]=fc_load_current_parameter_inputs(varargin{:});
  case 'fc_occupancy_spec',[varargout{1:nargout}]=fc_occupancy_spec(varargin{:});
@@ -16,10 +19,10 @@ function [bank,inputs,release]=fc_load_current_run_inputs()
 % Select the already approved run mapping; never redraw or mutate frozen files.
 [base,inputs,release]=fc_load_current_parameter_inputs();
 root=fileparts(fileparts(fileparts(mfilename('fullpath'))));
-relative='working/data/rerun_quarter_day_20261210/Corrected_Fig5_Run_Inputs.mat';
-file=fullfile(root,relative);receipt=fullfile(root,'working/data/rerun_quarter_day_20261210/Corrected_Input_Validation.json');
-assert(isfile(file)&&isfile(receipt),'FCParameters:RunMapping','The approved current run mapping is required; no fallback to an old grid.');
-v=jsondecode(fileread(receipt));h=fc_project_files('fc_final_digest',file);
+relative='output/Corrected_Fig5_Run_Inputs.mat';
+file=fullfile(root,relative);metadata=prepare_parameters('reproduction_metadata',root);
+assert(isfile(file),'FCParameters:RunMapping','The approved current run mapping is required; no fallback to an old grid.');
+v=metadata.corrected_input_validation;h=fc_project_files('fc_final_digest',file);
 assert(strcmp(v.status,'PASS')&&v.basic_parameter_rows_unchanged&&strcmp(h,v.output_sha256),...
  'FCParameters:RunMappingHash','Current run mapping has not passed its saved acceptance.');
 m=load(file,'bank','inputs','run_release');design=fc_future_fig5_design();
@@ -35,8 +38,8 @@ end
 function [bank,inputs,release]=fc_load_current_parameter_inputs()
 % Explicit occupancy-only source release. Its original scenario grid is retained.
 root=fileparts(fileparts(fileparts(mfilename('fullpath'))));
-p=fullfile(root,'working','data','reproducibility','manifests','current_parameter_release.json');
-release=jsondecode(fileread(p));assert(~release.automatic_simulation_start);
+metadata=prepare_parameters('reproduction_metadata',root);
+release=metadata.parameter_release;assert(~release.automatic_simulation_start);
 master=fc_project_files('fc_relocate_paths',fullfile(root,release.master_inputs_relative));
 frozen=fc_project_files('fc_relocate_paths',fullfile(root,release.schemeB_bank_relative));
 assert(strcmp(fc_project_files('fc_final_digest',master),release.master_inputs_sha256),'Current master input checksum mismatch');

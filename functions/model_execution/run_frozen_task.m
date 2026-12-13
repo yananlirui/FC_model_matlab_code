@@ -4,21 +4,17 @@ function result=run_frozen_task(root,spec)
 % a separate explicit allow_large_run flag and caller-specified independent output.
 if nargin<1||isempty(root),root=fileparts(fileparts(fileparts(mfilename('fullpath'))));end
 assert(nargin==2&&isstruct(spec)&&isfield(spec,'task_id')&&isfield(spec,'parameter_ids'));
-d=fullfile(root,'working/reproducibility_release_20261212');
-code_manifest=fullfile(d,'current_core_manifest.json');
-if isfile(code_manifest)
- cm=jsondecode(fileread(code_manifest));for n=1:numel(cm.files),e=cm.files(n);assert(strcmp(fc_project_files('fc_final_digest',fullfile(root,e.relative)),e.sha256),'FCReproduce:CodeHash','Maintained reproduction code changed; review and version the release.');end
-end
-manifest=jsondecode(fileread(fullfile(d,'input_manifest.json')));
-for j=1:numel(manifest.files),f=manifest.files(j);assert(strcmp(fc_project_files('fc_final_digest',fullfile(d,f.relative)),f.sha256),'FCReproduce:InputHash','Frozen input changed.');end
-cfg=jsondecode(fileread(fullfile(d,'run_config.json')));a=load('-mat',fullfile(d,'job_inputs.mat'));ids=double(spec.parameter_ids(:));assert(all(ids>=1&ids<=10000&ids==round(ids))&&numel(unique(ids))==numel(ids));
+metadata=prepare_parameters('reproduction_metadata',root);
+for n=1:numel(metadata.code_files),e=metadata.code_files(n);assert(strcmp(fc_project_files('fc_final_digest',fullfile(root,e.relative)),e.sha256),'FCReproduce:CodeHash','Maintained reproduction code changed; review and version the release.');end
+for j=1:numel(metadata.input_files),f=metadata.input_files(j);assert(strcmp(fc_project_files('fc_final_digest',fullfile(root,f.relative)),f.sha256),'FCReproduce:InputHash','Frozen input changed.');end
+cfg=metadata.run_config;a=load('-mat',fullfile(root,'output','job_inputs.mat'));ids=double(spec.parameter_ids(:));assert(all(ids>=1&ids<=10000&ids==round(ids))&&numel(unique(ids))==numel(ids));
 if numel(ids)>100,assert(isfield(spec,'allow_large_run')&&isequal(spec.allow_large_run,true),'FCReproduce:LargeRunDisabled','Large runs require explicit authorization.');end
 if isfield(spec,'output_file'),assert(~isfile(spec.output_file),'Protect existing results');end
-assert(strcmp(fc_project_files('fc_final_digest',fullfile(d,'job_inputs.mat')),cfg.inputs_sha256));
+assert(strcmp(fc_project_files('fc_final_digest',fullfile(root,'output','job_inputs.mat')),cfg.inputs_sha256));
 if startsWith(string(spec.task_id),'FigS5C:')
- ordinal=str2double(extractAfter(string(spec.task_id),':'));tasks=jsondecode(fileread(fullfile(d,'FigS5C_tasks.json')));ct=tasks(ordinal);assert(ordinal>=1&&ordinal<=20);dt=ct.dt_hours/24;arms=ct.ACS;task=struct('ordinal',ct.ordinal,'id',char(spec.task_id),'mode','native','virus',ct.pathogen_index,'hospital_beds',ct.beds,'population',100000,'initial_exposed',20,'pair_id',ct.pair_id);p=a.inputs.profiles{task.virus}.samples(ids,1:10);
+ ordinal=str2double(extractAfter(string(spec.task_id),':'));tasks=metadata.timestep_tasks;ct=tasks(ordinal);assert(ordinal>=1&&ordinal<=20);dt=ct.dt_hours/24;arms=ct.ACS;task=struct('ordinal',ct.ordinal,'id',char(spec.task_id),'mode','native','virus',ct.pathogen_index,'hospital_beds',ct.beds,'population',100000,'initial_exposed',20,'pair_id',ct.pair_id);p=a.inputs.profiles{task.virus}.samples(ids,1:10);
 else
- tasks=jsondecode(fileread(fullfile(d,'all_tasks.json')));ix=find(strcmp({tasks.id},spec.task_id));assert(isscalar(ix),'Unique registered task ID required');task=tasks(ix);dt=.25;arms=task.acs_ratio;
+ tasks=metadata.tasks;ix=find(strcmp({tasks.id},spec.task_id));assert(isscalar(ix),'Unique registered task ID required');task=tasks(ix);dt=.25;arms=task.acs_ratio;
  switch task.mode
   case 'native',p=a.inputs.profiles{task.virus}.samples(ids,1:10);
   case 'group',p=a.group_matrices{task.matrix_index}(ids,1:10);

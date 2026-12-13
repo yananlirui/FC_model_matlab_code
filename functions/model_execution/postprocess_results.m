@@ -500,8 +500,14 @@ function report=fc_complete_local_release(root,source,destination)
 assert(~isfile(destination));base=fullfile(root,'output','FC_model_final_results.mat');
 a=load(base,'statistics','package_metadata','fig4_outcomes');statistics=a.statistics;package_metadata=a.package_metadata;previous=statistics;
 [bank,inputs,~]=prepare_parameters('current_run');grid=bank.scenario_grid;assert(isequal(size(grid.beta),[10000,10,10])||numel(grid.beta)==1000000);
-roles={'zhang','zhuang','zhuang_transfer'};remaining_outcomes=cell(3,1);alltasks=[];binary=[];seenids={};
-for k=1:3
+reproduction_layout=fullfile(source,'reproduction_layout.json');
+if isfile(reproduction_layout)
+ layout=jsondecode(fileread(reproduction_layout));roles=cellstr(string(layout.roles));
+else
+ roles={'zhang','zhuang','zhuang_transfer'};
+end
+remaining_outcomes=cell(numel(roles),1);alltasks=[];binary=[];seenids={};
+for k=1:numel(roles)
  folder=fullfile(source,roles{k});m=jsondecode(fileread(fullfile(folder,'transfer_manifest.json')));assert(m.all_transfer_hashes_pass);
  for j=1:numel(m.files),assert(strcmp(fc_project_files('fc_final_digest',fullfile(folder,m.files(j).name)),m.files(j).sha256));end
  q=load(fullfile(folder,'remaining_outcomes.mat'));assert(strcmp(q.provenance.acceptance.status,'PASS')&&q.provenance.acceptance.all_hashes_checked&&q.provenance.step_days==.25);
@@ -545,7 +551,8 @@ for panel=1:2
  end
 end
 % Five-step validation: counts are sufficient for exact maintained paired CI.
-croot=fullfile(root,'working/data/timestep_validation/FigS5C_five_steps_20261210/summary_export');accept=jsondecode(fileread(fullfile(croot,'results/acceptance.json')));assert(strcmp(accept.status,'PASS')&&accept.simulations==400000&&accept.all_hashes_checked);
+if isfile(reproduction_layout),croot=fullfile(source,'timestep');else,croot=fullfile(root,'working/data/timestep_validation/FigS5C_five_steps_20261210/summary_export');end
+accept=jsondecode(fileread(fullfile(croot,'results/acceptance.json')));assert(strcmp(accept.status,'PASS')&&accept.simulations==400000&&accept.all_hashes_checked);
 cm=jsondecode(fileread(fullfile(croot,'transfer_manifest.json')));for j=1:numel(cm),assert(strcmp(fc_project_files('fc_final_digest',fullfile(croot,cm(j).relative)),cm(j).sha256));end
 maxref=0;maxci=0;
 for k=1:20
@@ -562,6 +569,11 @@ statistics.completed_modules_scope='Current Fig3/Fig4/Fig5 and FigS2/S3/S4/S5; c
 % Preserve every accepted earlier result and full-precision CI unchanged.
 fields=fieldnames(previous);for j=1:numel(fields),assert(isequaln(previous.(fields{j}),statistics.(fields{j})));end
 statistics.scope=statistics.completed_modules_scope;package_metadata.schema_version='fc_model_compact_results_v2';package_metadata.release_status='COMPLETE_REQUESTED_RESULT_MODULES';package_metadata.modules_available={'Fig3A','Fig3B','Fig4','Fig5','FigS2','FigS3','FigS4','FigS5','Table S5','Table S6'};package_metadata.modules_pending={};package_metadata.statistics_scope=statistics.completed_modules_scope;package_metadata.new_modules_source=source;package_metadata.new_CIs_recomputed_locally=true;package_metadata.full_trajectories_retained_on_servers=true;
+if isfile(reproduction_layout)
+ package_metadata.full_trajectories_retained_on_servers=false;
+ package_metadata.simulation_origin='Independent local frozen-input reproduction';
+ package_metadata.raw_outcome_blocks=fileparts(source);
+end
 copyfile(base,destination);save(destination,'statistics','package_metadata','remaining_outcomes','-append');report=struct('status','PASS','new_scenarios',1064,'Fig5_scenarios',1000,'Fig5_pairs',500,'sensitivity_points',60,'previous_statistics_unchanged',true,'reference_checks',statistics.final_reference_check,'model_runs',0,'parameter_redraws',0);
 f=fopen(fullfile(source,'release_validation.json'),'w');fprintf(f,'%s',jsonencode(report,PrettyPrint=true));fclose(f);disp(report);
 end
