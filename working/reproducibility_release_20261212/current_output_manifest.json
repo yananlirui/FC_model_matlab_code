@@ -1,0 +1,70 @@
+{
+  "status": "PASS",
+  "version": "FigS5_population_first_20261212",
+  "FigS5A": "population size; persons",
+  "FigS5B": "initial exposed proportion; percent",
+  "FigS5C": "simulation time step; days",
+  "MAT_display_table": "statistics.sensitivity_display",
+  "raw_design_table": "statistics.sensitivity",
+  "original_outcomes_CIs_and_task_IDs_unchanged": true,
+  "files": [
+    {
+      "relative": "output/FC_model_final_results.mat",
+      "bytes": 728406076,
+      "sha256": "51cfa40de1362404c97e1e6d2166f8b43563fafea07b42e2a0d9e544abedffa1"
+    },
+    {
+      "relative": "output/FC_model_final_results.xlsx",
+      "bytes": 401265,
+      "sha256": "43831bca785f87a94c694ba5c0028d3f0befc1aa5025fc4600d5f239b1b758f0"
+    },
+    {
+      "relative": "output/Fig3_Overload_probability.png",
+      "bytes": 716834,
+      "sha256": "84d4d772a185fd9f73a7b154db078894802ca1475543665da37dbf86745a566b"
+    },
+    {
+      "relative": "output/Fig4_ACS_effectiveness.png",
+      "bytes": 672936,
+      "sha256": "a8a1a0d9987e3b425b97e416afe13b132b3338321c82808cc12ff353eae60259"
+    },
+    {
+      "relative": "output/Fig5_Future_pathogens.png",
+      "bytes": 678045,
+      "sha256": "ca7d0812ce6d49fd9e69ad76e11d15bb43a9f3bfbb40d5d32fb169463bb45803"
+    },
+    {
+      "relative": "output/FigS1_Potential_future_pathogen_parameter_distributions.png",
+      "bytes": 429507,
+      "sha256": "81553277018caf4da718ce1cc52c948a184aad9b7ff58cd627749e4243c57e26"
+    },
+    {
+      "relative": "output/FigS2_Parameter_substitution.png",
+      "bytes": 929676,
+      "sha256": "8c0c09fe87ac4f0958c0f20331725ea068485f24c461307427253d17b2df00bf"
+    },
+    {
+      "relative": "output/FigS3_ACS_avoiding_overload.png",
+      "bytes": 661392,
+      "sha256": "9fba97625f210adc0b07f09124b596ea265a1b1e8ee9d7dbb8ab6764e53d6a1d"
+    },
+    {
+      "relative": "output/FigS4_Probability_of_avoiding_hospital_overload.png",
+      "bytes": 700203,
+      "sha256": "c4b4407e651e7b8f5fdd003f02d80182d1bc213af502ff67feb6eefcff9768ec"
+    },
+    {
+      "relative": "output/FigS5_Sensitivity_analysis.png",
+      "bytes": 1110088,
+      "sha256": "a1dba915de4bbf702ba2bd432a1378f997357b41bb6a696e7857042c424f13a1"
+    }
+  ],
+  "FigS5_layout": {
+    "canvas_cm": [
+      40,
+      29.5
+    ],
+    "row_gap_cm": 4,
+    "legend_group_gap_cm": 0.65
+  }
+}

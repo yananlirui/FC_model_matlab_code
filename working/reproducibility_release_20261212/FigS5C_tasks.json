@@ -1,0 +1,282 @@
+[
+  {
+    "ordinal": 1,
+    "pathogen_index": 1,
+    "pathogen": "H1N1pdm09",
+    "beds": 57,
+    "dt_hours": 24,
+    "step_index": 1,
+    "pair_id": 1,
+    "N": 10000,
+    "ACS": [
+      0,
+      0.5
+    ]
+  },
+  {
+    "ordinal": 2,
+    "pathogen_index": 2,
+    "pathogen": "Ebola",
+    "beds": 57,
+    "dt_hours": 24,
+    "step_index": 1,
+    "pair_id": 2,
+    "N": 10000,
+    "ACS": [
+      0,
+      0.5
+    ]
+  },
+  {
+    "ordinal": 3,
+    "pathogen_index": 3,
+    "pathogen": "SARS-CoV-2",
+    "beds": 736,
+    "dt_hours": 24,
+    "step_index": 1,
+    "pair_id": 3,
+    "N": 10000,
+    "ACS": [
+      0,
+      0.5
+    ]
+  },
+  {
+    "ordinal": 4,
+    "pathogen_index": 4,
+    "pathogen": "SARS-CoV-1",
+    "beds": 140,
+    "dt_hours": 24,
+    "step_index": 1,
+    "pair_id": 4,
+    "N": 10000,
+    "ACS": [
+      0,
+      0.5
+    ]
+  },
+  {
+    "ordinal": 5,
+    "pathogen_index": 1,
+    "pathogen": "H1N1pdm09",
+    "beds": 57,
+    "dt_hours": 12,
+    "step_index": 2,
+    "pair_id": 1,
+    "N": 10000,
+    "ACS": [
+      0,
+      0.5
+    ]
+  },
+  {
+    "ordinal": 6,
+    "pathogen_index": 2,
+    "pathogen": "Ebola",
+    "beds": 57,
+    "dt_hours": 12,
+    "step_index": 2,
+    "pair_id": 2,
+    "N": 10000,
+    "ACS": [
+      0,
+      0.5
+    ]
+  },
+  {
+    "ordinal": 7,
+    "pathogen_index": 3,
+    "pathogen": "SARS-CoV-2",
+    "beds": 736,
+    "dt_hours": 12,
+    "step_index": 2,
+    "pair_id": 3,
+    "N": 10000,
+    "ACS": [
+      0,
+      0.5
+    ]
+  },
+  {
+    "ordinal": 8,
+    "pathogen_index": 4,
+    "pathogen": "SARS-CoV-1",
+    "beds": 140,
+    "dt_hours": 12,
+    "step_index": 2,
+    "pair_id": 4,
+    "N": 10000,
+    "ACS": [
+      0,
+      0.5
+    ]
+  },
+  {
+    "ordinal": 9,
+    "pathogen_index": 1,
+    "pathogen": "H1N1pdm09",
+    "beds": 57,
+    "dt_hours": 6,
+    "step_index": 3,
+    "pair_id": 1,
+    "N": 10000,
+    "ACS": [
+      0,
+      0.5
+    ]
+  },
+  {
+    "ordinal": 10,
+    "pathogen_index": 2,
+    "pathogen": "Ebola",
+    "beds": 57,
+    "dt_hours": 6,
+    "step_index": 3,
+    "pair_id": 2,
+    "N": 10000,
+    "ACS": [
+      0,
+      0.5
+    ]
+  },
+  {
+    "ordinal": 11,
+    "pathogen_index": 3,
+    "pathogen": "SARS-CoV-2",
+    "beds": 736,
+    "dt_hours": 6,
+    "step_index": 3,
+    "pair_id": 3,
+    "N": 10000,
+    "ACS": [
+      0,
+      0.5
+    ]
+  },
+  {
+    "ordinal": 12,
+    "pathogen_index": 4,
+    "pathogen": "SARS-CoV-1",
+    "beds": 140,
+    "dt_hours": 6,
+    "step_index": 3,
+    "pair_id": 4,
+    "N": 10000,
+    "ACS": [
+      0,
+      0.5
+    ]
+  },
+  {
+    "ordinal": 13,
+    "pathogen_index": 1,
+    "pathogen": "H1N1pdm09",
+    "beds": 57,
+    "dt_hours": 3,
+    "step_index": 4,
+    "pair_id": 1,
+    "N": 10000,
+    "ACS": [
+      0,
+      0.5
+    ]
+  },
+  {
+    "ordinal": 14,
+    "pathogen_index": 2,
+    "pathogen": "Ebola",
+    "beds": 57,
+    "dt_hours": 3,
+    "step_index": 4,
+    "pair_id": 2,
+    "N": 10000,
+    "ACS": [
+      0,
+      0.5
+    ]
+  },
+  {
+    "ordinal": 15,
+    "pathogen_index": 3,
+    "pathogen": "SARS-CoV-2",
+    "beds": 736,
+    "dt_hours": 3,
+    "step_index": 4,
+    "pair_id": 3,
+    "N": 10000,
+    "ACS": [
+      0,
+      0.5
+    ]
+  },
+  {
+    "ordinal": 16,
+    "pathogen_index": 4,
+    "pathogen": "SARS-CoV-1",
+    "beds": 140,
+    "dt_hours": 3,
+    "step_index": 4,
+    "pair_id": 4,
+    "N": 10000,
+    "ACS": [
+      0,
+      0.5
+    ]
+  },
+  {
+    "ordinal": 17,
+    "pathogen_index": 1,
+    "pathogen": "H1N1pdm09",
+    "beds": 57,
+    "dt_hours": 1,
+    "step_index": 5,
+    "pair_id": 1,
+    "N": 10000,
+    "ACS": [
+      0,
+      0.5
+    ]
+  },
+  {
+    "ordinal": 18,
+    "pathogen_index": 2,
+    "pathogen": "Ebola",
+    "beds": 57,
+    "dt_hours": 1,
+    "step_index": 5,
+    "pair_id": 2,
+    "N": 10000,
+    "ACS": [
+      0,
+      0.5
+    ]
+  },
+  {
+    "ordinal": 19,
+    "pathogen_index": 3,
+    "pathogen": "SARS-CoV-2",
+    "beds": 736,
+    "dt_hours": 1,
+    "step_index": 5,
+    "pair_id": 3,
+    "N": 10000,
+    "ACS": [
+      0,
+      0.5
+    ]
+  },
+  {
+    "ordinal": 20,
+    "pathogen_index": 4,
+    "pathogen": "SARS-CoV-1",
+    "beds": 140,
+    "dt_hours": 1,
+    "step_index": 5,
+    "pair_id": 4,
+    "N": 10000,
+    "ACS": [
+      0,
+      0.5
+    ]
+  }
+]

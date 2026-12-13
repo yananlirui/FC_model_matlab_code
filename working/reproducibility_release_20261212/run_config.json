@@ -1,0 +1,23 @@
+{
+  "task_id": "FCModelQuarterDayRerun_20261210_zhang",
+  "role": "zhang",
+  "workers": 174,
+  "dt_days": 0.25,
+  "dt_hours": 6,
+  "days": 100,
+  "target": 10040000,
+  "new_runs": 9960000,
+  "block_size": 1000,
+  "process_seed": 192,
+  "substream_base": 51000000000,
+  "signature": "quarter_day_new_occupancy_corrected_severity_20261210_v1_zhang",
+  "reuse_root": "/mnt/Huge_files/lirui/fc_model/FigS5C_five_steps_174_20261210",
+  "remote_root": "/mnt/Huge_files/lirui/fc_model/quarter_day_rerun_20261210",
+  "technical_only": false,
+  "pool_timeout_seconds": 900,
+  "block_timeout_seconds": 1800,
+  "phase_timeout_seconds": 259200,
+  "automatic_retry": false,
+  "inputs_sha256": "dfe2074632e26cb604b8a6aa6807530e4da674179e6eebaf450443a9f9fc51d6",
+  "tasks_sha256": "ddba2249325b6731a0ce7891a766e0499a8cbcdaecd0377b3f73e48965275adb"
+}

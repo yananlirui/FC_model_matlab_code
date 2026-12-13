@@ -1,0 +1,21 @@
+{
+  "task_id": "FigS5C_five_steps_20261210",
+  "workers": 174,
+  "total_simulations": 400000,
+  "paired_designs": 20,
+  "N": 10000,
+  "block_size": 1000,
+  "days": 100,
+  "population": 100000,
+  "initial_exposed": 20,
+  "process_seed": 192,
+  "substream_base": 51000000000,
+  "sample_redraws": 0,
+  "occupancy_sha256": "58c731d853fa84dc8ac2779c6a05d81e6c6fe76ee44ae6972b5bd59d97d82811",
+  "tasks_sha256": "adfd6cf67b0ac26fd8dc8c0e1c0de342795cf0c75474495b0f325ef89b818f88",
+  "occupancy_version": "occupancy_empirical_beta_20261210_v1",
+  "retry_workers": false,
+  "signature": "FigS5C_current_core_new_occupancy_five_steps_v1",
+  "scope": "four native reference validation scenarios; not unknown-virus strata",
+  "remote_root": "/mnt/Huge_files/lirui/fc_model/FigS5C_five_steps_174_20261210"
+}
