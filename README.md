@@ -4,20 +4,31 @@ MATLAB code and saved results accompanying *Exploring the impact of alternate
 care sites on hospital strain in the early stages of future pandemics:
 a modeling study*.
 
-## Study and analyses
+## Research purpose and significance
 
-An 11-compartment stochastic transmission model represents disease progression,
-admission to traditional hospitals or alternate care sites (ACSs), transfers,
-recovery, and death over 100 days. The main analyses use a **1/4-day** time step,
-10,000 simulations per scenario, a population of 100,000, and 20 initially
-exposed individuals. Traditional hospital capacity is 57, 140, 283, 446, or 736
-beds per 100,000 population. Background occupancy follows Beta(14.6364, 5.8474).
+During the early stages of an epidemic, demand for hospital care can exceed
+available capacity. Alternate care sites (ACSs) provide additional care capacity,
+but their benefits depend on disease characteristics, hospital resources, and
+the scale of the emerging outbreak. Understanding these interactions can help
+inform preparedness planning and decisions about ACS deployment.
 
-Four representative pathogen profiles inform parameter construction and
-representative analyses. They are not four additional strata of the potential
-future PHEIC-level pathogen grid. That grid combines 10 transmissibility levels,
-10 severity levels, five hospital capacities, and two ACS settings, with 10,000
-simulations per scenario (10,000,000 simulations).
+This study uses an 11-compartment stochastic transmission model to investigate
+how ACSs affect hospital overload, the cumulative time at hospital capacity,
+and cumulative infections during the first 100 days of an epidemic. It examines
+representative pathogen profiles, variation in healthcare capacity, potential
+future PHEIC-level pathogen scenarios, and sensitivity to key model settings.
+The purpose is to identify the conditions under which ACSs can provide benefit
+and to quantify the associated uncertainty.
+
+H1N1pdm09, Ebola, SARS-CoV-2, and SARS-CoV-1 inform the representative analyses
+and parameter construction. Potential future PHEIC-level pathogens are
+hypothetical unknown pathogens whose transmissibility and severity vary across
+a scenario grid; they are not four additional historical-pathogen strata.
+
+The main analyses use a **1/4-day** time step, 10,000 simulations per scenario,
+a population of 100,000, and 20 initially exposed individuals. Parameter
+definitions and model assumptions are described in the manuscript and
+Supplementary Appendix.
 
 ## Project files
 
@@ -46,23 +57,61 @@ output/
     FigS5_Sensitivity_analysis.png
 ```
 
-Module 01 reads the released frozen inputs. Module 02 contains the transmission
-model and simulation runner. Module 03 validates and analyzes simulation results.
-Modules 04 and 05 generate all manuscript figures and tables. The unnumbered
-module provides shared file and checksum utilities. Integrity records are in
-`functions/FC_model_reproducibility.json`.
+## Code organization and relationships
+
+`FC_model_main.m` is the entry point. It selects the running mode, checks the
+required settings, and coordinates the modules below. Readers normally run
+the main script rather than call individual modules.
+
+| File | Main responsibility | Inputs and outputs |
+|---|---|---|
+| `FC_model_main.m` | Select the workflow and coordinate its stages; protect supplied results | User-selected mode and settings -> presentation outputs or a new reproduction project |
+| `fc01_prepare_parameters.m` | Define parameter distributions and derived relationships; load and validate released frozen inputs | Frozen-input MAT and reproducibility metadata -> parameter samples, reference profiles, and scenario inputs |
+| `fc02_run_epidemic_simulations.m` | Execute the core transmission model, stochastic transitions, admissions, transfers, capacity constraints, and simulation scheduling | Frozen parameters, scenarios, and random streams -> individual outcomes and checked result blocks |
+| `fc03_analyze_simulation_results.m` | Read and validate outcomes; calculate intervention effects and statistical intervals; assemble final results | Completed simulation outcomes -> statistical summaries, paired comparisons, and the final result MAT |
+| `fc04_generate_figures.m` | Generate the eight supplied manuscript and supplementary figures | Saved results and frozen reference inputs -> PNG figures |
+| `fc05_generate_tables.m` | Generate the results workbook, including the supplementary results tables, using MATLAB only | Saved statistics and frozen-input metadata -> formatted workbook |
+| `fc_project_files.m` | Provide shared path handling and SHA-256 utilities | File paths and files -> resolved paths and integrity checks |
+
+`FC_model_reproducibility.json` records the task definitions, random-stream
+settings, and file checksums used by the reproduction workflow.
+
+The diagram shows the workflow and data flow. The main script coordinates the
+stages; the two presentation modules independently read saved results.
+
+```mermaid
+flowchart TD
+    Main[FC_model_main.m] --> Mode{Run mode}
+    Mode -->|Mode 1: default| Saved[Provided saved MAT files]
+    Saved --> Figures[04: generate figures]
+    Saved --> Tables[05: generate tables]
+    Mode -->|Mode 2: explicit confirmation| Parameters[01: frozen parameter inputs]
+    Parameters --> Simulations[02: epidemic simulations]
+    Simulations --> Analysis[03: result analysis]
+    Analysis --> NewResults[New saved results]
+    NewResults --> Figures
+    NewResults --> Tables
+```
+
+In Mode 1, modules 01-03 are not executed: existing statistical results are
+presented directly. In Mode 2, the main script coordinates 01 -> 02 -> 03 and
+then calls 04 and 05 using the newly generated results. Module 02 also calls
+module 03's outcome-reading and statistical helpers when assembling completed
+blocks. Modules 02 and 03 obtain frozen definitions through module 01; shared
+file utilities support input validation, execution, analysis, and presentation
+records. Neither presentation module starts simulations or recomputes CIs.
 
 The frozen-input MAT contains parameter samples and IDs, the corrected production
 severity grid, occupancy samples, reference baselines, task definitions, random
 streams, and pairing metadata. The results MAT contains individual saved outcomes,
 paired comparisons, statistical summaries, confidence intervals, and Bootstrap
 audit data. Repeated scenario inputs are stored once and can be restored without
-loss through the result reader. Neither file is an external-workbook template.
+loss through the result reader. 
 
 ## Download the complete data
 
 **Install Git LFS before cloning.** Both MAT files are stored with Git LFS.
-The result MAT is approximately 361 MiB and the frozen-input MAT approximately
+The result MAT is approximately 359 MiB and the frozen-input MAT approximately
 76 MiB; use the downloaded release sizes/checksums as the authoritative values.
 
 ```bash
@@ -98,7 +147,7 @@ FC_model_main
 ```
 
 This reads the saved MAT files, generates all eight figures, and creates the
-10-sheet workbook if it does not already exist. An existing workbook is preserved.
+results workbook if it does not already exist. An existing workbook is preserved.
 It does not draw parameters, run transmission simulations, or recompute statistics
 or confidence intervals. To write a separate presentation copy:
 
@@ -149,25 +198,6 @@ If presentation fails after analysis completes, use Mode 1 with
 `FC_MODEL_RESULTS_ROOT` set to the new reproduction project's root directory.
 This resumes figure/table generation without restarting simulations or statistics.
 Clear stale `FC_MODEL_*` settings before selecting a different workflow.
-
-## Excel workbook: ten sheets in display order
-
-| Sheet | Contents / manuscript use | Previous sheet(s) |
-|---|---|---|
-| README | Workbook guide, provenance, and sheet mapping | README |
-| Table S5 | Capacity-time means and ACS effects, manuscript formatting and full-precision details | Table S5 |
-| Table S6 | Cumulative-infection means and ACS effects, manuscript formatting and full-precision details | Table S6 |
-| Representative_Outcome_Means | 280 scenarios and three outcomes; filter `acs_ratio = 0` for 20 Fig3A baselines | Fig4_Overload; Fig3A |
-| ACS_Intervention_Effects | 260 paired comparisons for overload probability, capacity time, and infections; Fig4/FigS3 | Fig4_Infections |
-| Substitution_Sequence | 120 sequential-substitution records; Fig3B | Fig3B |
-| Substitution_Contributions | 90 contribution records; FigS2 | Fig3_Contributions |
-| Future_Pathogen_Probabilities | 1,000 scenarios; overload/avoidance probabilities and CIs joined by condition ID; FigS4 | Fig5_Probability; FigS4_Probability |
-| Future_Pathogen_Effects | 500 saved paired ACS effects and CIs; Fig5 | Fig5_Reduction |
-| Sensitivity_Analysis | 60 records with panel, units, reference setting, and task provenance; FigS5 | FigS5A; FigS5B; FigS5C |
-
-The former `Fig4_Infections` sheet included three outcomes, not infections alone.
-Paired future-pathogen effects are preserved independently and are not derived
-from marginal probability confidence intervals.
 
 ## Statistics and reproducibility
 
